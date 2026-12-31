@@ -22,8 +22,12 @@ import { getDesignScreenshot, getAssetImages } from '../services/screenshot.serv
 import { extractVariables, generateDesignSystemRules } from '../services/variable-extract.service.js';
 import { getPackageVersion } from '../utils/version.js';
 import { resolveScale } from '../utils/scale.js';
+import { mkdtemp } from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+
+const refreshParam = z.boolean().optional().default(false)
+  .describe('是否跳过本地缓存，强制从摹客重新拉取最新设计数据（默认 false）');
 
 /** 创建 MCP Server 实例 */
 export function createMcpServer(): McpServer {
@@ -38,11 +42,12 @@ export function createMcpServer(): McpServer {
     '获取摹客设计文件的元数据（XML 格式的页面/节点层级树）。输入摹客 DT URL，返回页面和分组的层级结构。',
     {
       url: z.string().describe('摹客设计稿 URL，格式: https://app.mockplus.cn/app/{APP_ID}/develop/design/{PAGE_ID}'),
+      refresh: refreshParam,
     },
-    async ({ url }) => {
+    async ({ url, refresh }) => {
       try {
         const { appId } = parseMockplusUrl(url);
-        const tree = await fetchPageTreeForMetadata(url);
+        const tree = await fetchPageTreeForMetadata(url, refresh);
 
         // 构建 XML
         let xml = '<DOCUMENT>\n';
@@ -66,9 +71,10 @@ export function createMcpServer(): McpServer {
     '获取摹客设计文件的完整设计上下文（布局、样式、颜色、排版、节点树等）。返回结构化 YAML 数据，可直接用于代码生成。注意：当 metadata.scale 存在且不等于 1 时，所有数值（坐标/尺寸/字号/圆角/线宽）均已按该系数换算为目标单位，请直接使用，勿再按 metadata.device 的物理倍率二次缩放。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
       format: z.enum(['json', 'yaml']).optional().default('yaml').describe('输出格式，yaml 格式更适合 AI 消费'),
     },
-    async ({ url, format }) => {
+    async ({ url, refresh, format }) => {
       try {
         parseMockplusUrl(url);
         const scale = resolveScale();
@@ -76,9 +82,9 @@ export function createMcpServer(): McpServer {
         let output: string;
 
         if (format === 'yaml') {
-          output = await fetchDesignDataYaml(url, { scale });
+          output = await fetchDesignDataYaml(url, { scale, refresh });
         } else {
-          const data = await fetchDesignData(url, { format: 'json', scale });
+          const data = await fetchDesignData(url, { format: 'json', scale, refresh });
           output = JSON.stringify(data, null, 2);
         }
 
@@ -97,13 +103,14 @@ export function createMcpServer(): McpServer {
     '获取摹客设计文件中指定页面的整页截图（@2x PNG），返回 base64 编码的图片数据。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
     },
-    async ({ url }) => {
+    async ({ url, refresh }) => {
       try {
         parseMockplusUrl(url);
 
-        const tmpDir = path.join(os.tmpdir(), `moke-screenshot-${Date.now()}`);
-        await fetchAllAssets(url, tmpDir);
+        const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'moke-screenshot-'));
+        await fetchAllAssets(url, tmpDir, refresh);
 
         const screenshot = getDesignScreenshot(tmpDir);
         if (!screenshot) {
@@ -133,11 +140,12 @@ export function createMcpServer(): McpServer {
     '获取摹客设计文件中的所有 Design Token 变量定义（颜色、字体、间距等）。从设计数据的 globalVars 中提取。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
     },
-    async ({ url }) => {
+    async ({ url, refresh }) => {
       try {
         parseMockplusUrl(url);
-        const data = await fetchDesignData(url, { format: 'json' });
+        const data = await fetchDesignData(url, { format: 'json', refresh });
         const variables = extractVariables(data);
 
         if (variables.length === 0) {
@@ -168,15 +176,16 @@ export function createMcpServer(): McpServer {
     '下载摹客设计文件中的切图资源，保存为 PNG/SVG 文件到本地目录。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
       imageRefs: z.array(z.string()).describe('要下载的切图 imageRef 列表（设计数据 globalVars.styles 中 type: IMAGE 条目的 imageRef 资产哈希，也接受节点 sourceID；未匹配的 ref 会在结果中列为「未匹配」）'),
       outputDir: z.string().optional().describe('输出目录，默认为 ./mockplus-assets'),
     },
-    async ({ url, imageRefs, outputDir }) => {
+    async ({ url, refresh, imageRefs, outputDir }) => {
       try {
         parseMockplusUrl(url);
         const outDir = outputDir || path.join(process.cwd(), 'mockplus-assets');
 
-        const result = await downloadImages(url, imageRefs, outDir);
+        const result = await downloadImages(url, imageRefs, outDir, refresh);
 
         return {
           content: [
@@ -203,9 +212,10 @@ export function createMcpServer(): McpServer {
     '获取摹客设计文件的完整设计数据（get_design_context 的别名，兼容 Figma MCP 命名习惯）。注意：当 metadata.scale 存在且不等于 1 时，所有数值（坐标/尺寸/字号/圆角/线宽）均已按该系数换算为目标单位，请直接使用，勿再按 metadata.device 的物理倍率二次缩放。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
       format: z.enum(['json', 'yaml']).optional().default('yaml').describe('输出格式'),
     },
-    async ({ url, format }) => {
+    async ({ url, refresh, format }) => {
       try {
         parseMockplusUrl(url);
         const scale = resolveScale();
@@ -213,9 +223,9 @@ export function createMcpServer(): McpServer {
         let output: string;
 
         if (format === 'yaml') {
-          output = await fetchDesignDataYaml(url, { scale });
+          output = await fetchDesignDataYaml(url, { scale, refresh });
         } else {
-          const data = await fetchDesignData(url, { format: 'json', scale });
+          const data = await fetchDesignData(url, { format: 'json', scale, refresh });
           output = JSON.stringify(data, null, 2);
         }
 
@@ -234,13 +244,14 @@ export function createMcpServer(): McpServer {
     '基于设计文件中的 Design Token 和组件，生成框架特定的设计系统规范文档（Markdown 格式）。',
     {
       url: z.string().describe('摹客设计稿 URL'),
+      refresh: refreshParam,
       framework: z.enum(['react', 'vue']).optional().default('react').describe('目标框架'),
       styleLibrary: z.enum(['tailwind', 'css-modules', 'styled-components']).optional().default('tailwind').describe('样式方案'),
     },
-    async ({ url, framework, styleLibrary }) => {
+    async ({ url, refresh, framework, styleLibrary }) => {
       try {
         parseMockplusUrl(url);
-        const data = await fetchDesignData(url, { format: 'json' });
+        const data = await fetchDesignData(url, { format: 'json', refresh });
         const variables = extractVariables(data);
         const rules = generateDesignSystemRules(variables, framework, styleLibrary);
 

@@ -15,6 +15,9 @@ import { spawn } from 'child_process';
 import {
   checkCookieStatus,
   downloadImages,
+  fetchAllAssets,
+  fetchDesignData,
+  fetchDesignDataYaml,
   fetchPageTreeForMetadata,
   parseMockplusUrl,
 } from '../src/api/client.js';
@@ -135,5 +138,38 @@ describe('fetchPageTreeForMetadata 契约', () => {
     await expect(
       fetchPageTreeForMetadata('https://app.mockplus.cn/app/a1/design')
     ).rejects.toMatchObject({ code: 'PARSE_ERROR' });
+  });
+});
+
+describe('refresh 参数契约', () => {
+  const url = 'https://app.mockplus.cn/app/a1/develop/design/page1234';
+  const cases = [
+    { command: 'tree', stdout: '{"pages":[],"groups":[]}', call: (refresh?: boolean) => fetchPageTreeForMetadata(url, refresh) },
+    { command: 'data', stdout: '{}', call: (refresh?: boolean) => fetchDesignData(url, { refresh }) },
+    { command: 'data', stdout: 'nodes: []', call: (refresh?: boolean) => fetchDesignDataYaml(url, { refresh }) },
+    { command: 'all', stdout: '', call: (refresh?: boolean) => fetchAllAssets(url, '/tmp/out', refresh) },
+    { command: 'download', stdout: '{}', call: (refresh?: boolean) => downloadImages(url, ['h1'], '/tmp/out', refresh) },
+  ];
+
+  beforeEach(() => {
+    mockSpawn.mockReset();
+  });
+
+  it.each(cases)('refresh 为 true 时向 $command 传 --refresh', async ({ command, stdout, call }) => {
+    mockSpawn.mockReturnValue(makeProc(stdout) as never);
+    await call(true);
+    const args = mockSpawn.mock.calls[0][1] as string[];
+    expect(args).toContain(command);
+    expect(args).toContain('--refresh');
+  });
+
+  it.each(cases)('省略 refresh 或传 false 时，$command 沿用缓存', async ({ stdout, call }) => {
+    mockSpawn.mockReturnValueOnce(makeProc(stdout) as never);
+    mockSpawn.mockReturnValueOnce(makeProc(stdout) as never);
+    await call();
+    await call(false);
+    for (const [, args] of mockSpawn.mock.calls) {
+      expect(args).not.toContain('--refresh');
+    }
   });
 });
