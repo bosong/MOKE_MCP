@@ -388,9 +388,9 @@ def extract_slices(data: dict, wanted: Optional[set] = None) -> List[dict]:
 DOWNLOAD_MAX_WORKERS = 8
 
 
-def _download_url(url: str, dest: Path) -> Tuple[bool, str]:
-    """返回 (ok, msg)。已存在 + size>0 视为成功(cached)。"""
-    if dest.exists() and dest.stat().st_size > 0:
+def _download_url(url: str, dest: Path, refresh: bool = False) -> Tuple[bool, str]:
+    """返回 (ok, msg)。未要求刷新时，非空文件视为缓存命中。"""
+    if not refresh and dest.exists() and dest.stat().st_size > 0:
         return True, "cached"
     try:
         req = urllib.request.Request(
@@ -403,7 +403,7 @@ def _download_url(url: str, dest: Path) -> Tuple[bool, str]:
         return False, str(e)
 
 
-def download_slices(slices: List[dict], out_dir: Path) -> dict:
+def download_slices(slices: List[dict], out_dir: Path, refresh: bool = False) -> dict:
     """下载 manifest 里所有 slice(bitmap+svg)。返回 {ok, fail, cached}。"""
     out_dir.mkdir(parents=True, exist_ok=True)
     jobs = []
@@ -416,7 +416,7 @@ def download_slices(slices: List[dict], out_dir: Path) -> dict:
             jobs.append((url, dest))
     ok = fail = cached = 0
     with ThreadPoolExecutor(max_workers=DOWNLOAD_MAX_WORKERS) as ex:
-        results = list(ex.map(lambda j: _download_url(*j), jobs))
+        results = list(ex.map(lambda j: _download_url(*j, refresh=refresh), jobs))
     for (url, dest), (success, msg) in zip(jobs, results):
         if success and msg == "cached":
             cached += 1
@@ -428,10 +428,10 @@ def download_slices(slices: List[dict], out_dir: Path) -> dict:
     return {"ok": ok, "fail": fail, "cached": cached, "total": len(jobs)}
 
 
-def download_page_image(page_meta: dict, dest: Path) -> bool:
+def download_page_image(page_meta: dict, dest: Path, refresh: bool = False) -> bool:
     """下载整页截图(design.png)。"""
     url = page_meta.get("imageURL", "")
     if not url:
         return False
-    ok, _ = _download_url(url, dest)
+    ok, _ = _download_url(url, dest, refresh=refresh)
     return ok

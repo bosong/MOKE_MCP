@@ -254,6 +254,14 @@ Trae MCP 配置文件位于项目目录的 `.trae/mcp.json`：
 
 ## MCP Tools 参考
 
+设计稿更新后，在工具调用中传入 `"refresh": true`，例如 `get_design_context` 的参数：
+
+```json
+{"url": "https://app.mockplus.cn/app/xxx/develop/design/yyy", "refresh": true}
+```
+
+截图和切图也会重新下载匹配的资源。省略 `refresh` 或传入 `false` 时，沿用现有缓存策略。
+
 ### get_metadata
 
 获取设计文件的页面/分组层级树。
@@ -261,6 +269,7 @@ Trae MCP 配置文件位于项目目录的 `.trae/mcp.json`：
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 
 ```text
 用户：看看这个设计稿有哪些页面
@@ -274,6 +283,7 @@ https://app.mockplus.cn/app/xxx/develop/design/yyy
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 | `format` | `"yaml"` \| `"json"` | ❌ | 输出格式，默认 `yaml` |
 
 > **scale 单位缩放（默认 `1`，通常无需设置）**：设计稿原始数值基于 Sketch 画布像素（如 device `ios2x`）。默认不填 scale 时直接输出画布原始像素值，绝大多数场景不需要任何配置 —— AI 可依据返回数据 `metadata` 中的 `device` 与 `size`（如 `ios2x`、`750 × 1630`）自行推算出正确的逻辑宽度（375pt）进行布局：
@@ -304,6 +314,7 @@ https://app.mockplus.cn/app/xxx/develop/design/yyy
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 
 ```text
 用户：给我看看这个页面的截图
@@ -317,6 +328,7 @@ https://app.mockplus.cn/app/xxx/develop/design/yyy
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 
 ```text
 用户：提取这个设计稿的颜色和字体变量
@@ -330,6 +342,7 @@ https://app.mockplus.cn/app/xxx/develop/design/yyy
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 | `imageRefs` | string[] | ✅ | 切图 hash 列表（从 globalVars.styles 中提取 type: IMAGE 的 imageRef） |
 | `outputDir` | string | ❌ | 输出目录，默认 `./mockplus-assets` |
 
@@ -349,6 +362,7 @@ https://app.mockplus.cn/app/xxx/develop/design/yyy
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `url` | string | ✅ | 摹客设计稿 URL |
+| `refresh` | boolean | ❌ | 跳过本地缓存，强制从摹客重新拉取最新设计数据，默认 `false` |
 | `framework` | `"react"` \| `"vue"` | ❌ | 目标框架，默认 `react` |
 | `styleLibrary` | `"tailwind"` \| `"css-modules"` \| `"styled-components"` | ❌ | 样式方案，默认 `tailwind` |
 

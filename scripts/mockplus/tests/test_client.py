@@ -1,4 +1,5 @@
 """client.py 单元测试:URL 解析 / slice manifest / cookie 状态 / 缓存回退。"""
+import io
 import json
 import os
 import sys
@@ -165,7 +166,6 @@ class TestTreeFlat(unittest.TestCase):
         """tree --flat 输出扁平 {pages, groups}(MCP get_metadata 契约)。"""
         import argparse
         import contextlib
-        import io
         import cli
         index = {"payload": {"pages": [
             {"_id": "g1", "name": "组", "isGroup": True, "parentID": "",
@@ -180,6 +180,55 @@ class TestTreeFlat(unittest.TestCase):
         out = json.loads(buf.getvalue())
         self.assertEqual([(g["id"], g["parentID"]) for g in out["groups"]], [("g1", "")])
         self.assertEqual([(p["id"], p["parentID"]) for p in out["pages"]], [("p1", "g1")])
+
+
+
+class TestAssetRefresh(unittest.TestCase):
+    def test_refresh_overwrites_existing_assets(self):
+        import cli
+        from mockplus import build_parser
+
+        index = {"payload": {"pages": [
+            {"_id": "p1", "dataURL": "https://cdn.example/data.json",
+             "imageURL": "https://cdn.example/design.png"},
+        ]}}
+        data = {"layers": {"children": [
+            {"slice": {"bitmapURL": "https://cdn.example/idoc/sketch/hash1/icon.png"}},
+        ]}}
+        for command in ("all", "download"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                if command == "all":
+                    argv = ["all", "app1:p1", td]
+                    slice_path = root / "assets" / "hash1.png"
+                else:
+                    argv = ["download", "app1:p1", "--out", td, "--include-design"]
+                    slice_path = root / "hash1.png"
+                screenshot = root / "design.png"
+                slice_path.parent.mkdir(parents=True, exist_ok=True)
+                slice_path.write_bytes(b"old slice")
+                screenshot.write_bytes(b"old screenshot")
+
+                action = cli.action_all if command == "all" else cli.action_download
+                open_asset = mock.patch.object(client.urllib.request, "urlopen",
+                                               side_effect=lambda *a, **kw: io.BytesIO(b"new"))
+                with mock.patch.object(client, "fetch_index", return_value=index) as fetch_index, \
+                        mock.patch.object(client, "get_page_data_cached", return_value=data) as fetch_data, \
+                        mock.patch.object(cli, "_write_data", return_value=0), open_asset as urlopen:
+                    self.assertEqual(action(build_parser().parse_args(argv)), 0)
+                    urlopen.assert_not_called()
+                    self.assertEqual(slice_path.read_bytes(), b"old slice")
+                    self.assertEqual(screenshot.read_bytes(), b"old screenshot")
+
+                    fetch_index.reset_mock()
+                    fetch_data.reset_mock()
+                    self.assertEqual(action(build_parser().parse_args([*argv, "--refresh"])), 0)
+                    fetch_index.assert_called_once_with("app1", refresh=True)
+                    page_meta = client.flatten_pages(index)[0][0]
+                    fetch_data.assert_called_once_with("app1", page_meta, refresh=True)
+                    self.assertEqual(urlopen.call_count, 2)
+                    self.assertEqual(slice_path.read_bytes(), b"new")
+                    self.assertEqual(screenshot.read_bytes(), b"new")
 
 
 if __name__ == "__main__":

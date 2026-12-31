@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="(保留参数,目前固定 @2x)")
     g.add_argument("--json", action="store_true",
                    help="stdout 输出 JSON 统计(供 MCP server 消费)")
+    g.add_argument("--refresh", action="store_true", help="跳过 cache 重拉")
 
     # all
     g = sub.add_parser("all", help="一站式 = data + download(all + design)")
@@ -48,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="输出目录(默认 ./mockplus-cache/<APP>/<PAGE>/)")
     g.add_argument("--coords", choices=["relative", "absolute"], default="relative",
                    help="透传给 data 步骤(语义见 data --coords)")
+    g.add_argument("--refresh", action="store_true", help="跳过 cache 重拉")
 
     # tree
     g = sub.add_parser("tree", help="树形打印项目结构(找 page id)")

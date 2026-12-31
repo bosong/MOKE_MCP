@@ -29,6 +29,8 @@ app.mockplus.cn REST API  ← 摹客云服务
 | `get_design_data` | get_design_context 别名 | URL + format | YAML / JSON |
 | `create_design_system_rules` | 设计系统规范文档 | URL + framework + styleLibrary | Markdown |
 
+全部工具均接受可选的 `refresh: boolean` 参数，默认 `false`。传入 `true` 跳过本地缓存，强制从摹客重新拉取最新设计数据，并重新下载所需的截图或切图。
+
 ## 安装
 
 ```bash
