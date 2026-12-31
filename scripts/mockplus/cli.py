@@ -144,22 +144,34 @@ def action_tree(args) -> int:
 # ============================================================
 
 
-def action_data(args) -> int:
-    app_id, target_id = client.parse_url_or_short(args.url)
-    kind = client.resolve_target_kind(app_id, target_id, refresh=args.refresh)
-    if kind == "group":
+def _load_page(app_id, target_id, refresh, *, suggest_tree=False):
+    kind = "app"
+    if target_id:
+        index = client.fetch_index(app_id, refresh=refresh)
+        pages, groups = client.flatten_pages(index)
+        page_meta = next((page for page in pages if page["id"] == target_id), None)
+        if page_meta is not None:
+            data = client.get_page_data_cached(app_id, page_meta, refresh=refresh)
+            return page_meta, data
+        kind = "group" if any(group["id"] == target_id for group in groups) else "notfound"
+
+    if kind == "group" and suggest_tree:
         print(f"ERR: URL 指向 group,先用 `mockplus tree {app_id}` 浏览找到具体 page id",
               file=sys.stderr)
-        return 22
-    if kind != "page":
+    else:
         print(f"ERR: TARGET_ID={target_id} 不是 page(kind={kind})", file=sys.stderr)
+    return None
+
+
+def action_data(args) -> int:
+    app_id, target_id = client.parse_url_or_short(args.url)
+    page = _load_page(app_id, target_id, args.refresh, suggest_tree=True)
+    if page is None:
         return 22
+    return _write_data(args, app_id, *page)
 
-    idx = client.fetch_index(app_id, refresh=args.refresh)
-    pages, _ = client.flatten_pages(idx)
-    page_meta = next(p for p in pages if p["id"] == target_id)
 
-    data = client.get_page_data_cached(app_id, page_meta, refresh=args.refresh)
+def _write_data(args, app_id, page_meta, data) -> int:
     result = _transform.transform(data, page_meta, app_id,
                                   coords=getattr(args, "coords", "relative"))
 
@@ -214,23 +226,20 @@ def action_data(args) -> int:
 
 def action_download(args) -> int:
     app_id, target_id = client.parse_url_or_short(args.url)
-    kind = client.resolve_target_kind(app_id, target_id, refresh=False)
-    if kind != "page":
-        print(f"ERR: TARGET_ID={target_id} 不是 page(kind={kind})", file=sys.stderr)
+    page = _load_page(app_id, target_id, args.refresh)
+    if page is None:
         return 22
+    return _download_assets(args, *page)
 
-    idx = client.fetch_index(app_id, refresh=False)
-    pages, _ = client.flatten_pages(idx)
-    page_meta = next(p for p in pages if p["id"] == target_id)
-    data = client.get_page_data_cached(app_id, page_meta, refresh=False)
 
+def _download_assets(args, page_meta, data) -> int:
     # 解析 --nodes
     wanted = None
     if args.nodes and args.nodes != "all":
         wanted = set(args.nodes.split(","))
 
     slices = client.extract_slices(data, wanted=wanted)
-    out_dir = Path(args.out) if args.out else Path(f"./mockplus-assets/{target_id}")
+    out_dir = Path(args.out) if args.out else Path("./mockplus-assets") / page_meta["id"]
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 写 manifest
@@ -239,7 +248,7 @@ def action_download(args) -> int:
                                        ensure_ascii=False, indent=2).encode("utf-8"))
     print(f"目标切图: {len(slices)} 个 → {out_dir}", file=sys.stderr)
 
-    stats = client.download_slices(slices, out_dir)
+    stats = client.download_slices(slices, out_dir, refresh=args.refresh)
     # 逐个 ref 判定是否命中(避免按 hash 去重后误报)
     unmatched = sorted(w for w in wanted if not client.extract_slices(data, wanted={w})) \
         if wanted is not None else []
@@ -255,7 +264,7 @@ def action_download(args) -> int:
 
     if args.include_design:
         design_fp = out_dir / "design.png"
-        if client.download_page_image(page_meta, design_fp):
+        if client.download_page_image(page_meta, design_fp, refresh=args.refresh):
             print(f"OK: design.png → {design_fp}", file=sys.stderr)
         else:
             print(f"WARN: 无 page imageURL,跳过 design.png", file=sys.stderr)
@@ -277,35 +286,34 @@ def action_all(args) -> int:
     print(f"[mockplus all] APP_ID={app_id}  PAGE_ID={target_id}  out={out_root}",
           file=sys.stderr)
 
+    page = _load_page(app_id, target_id, args.refresh, suggest_tree=True)
+    if page is None:
+        return 22
+    page_meta, data = page
+
     # 1) data → data.yaml
     data_ns = _argparse.Namespace(
-        url=args.url, out=str(out_root / "data.yaml"),
+        out=str(out_root / "data.yaml"),
         format="yaml", coords=getattr(args, "coords", "relative"),
-        stats=False, refresh=False,
+        stats=False,
     )
-    rc = action_data(data_ns)
+    rc = _write_data(data_ns, app_id, page_meta, data)
     if rc != 0:
         return rc
 
-    # 2) download → assets/ + design.png
+    # 2) download → assets/
     assets_dir = out_root / "assets"
     download_ns = _argparse.Namespace(
-        url=args.url, out=str(assets_dir),
-        nodes="all", include_design=False, png_scale=2,
+        out=str(assets_dir), nodes="all", include_design=False, refresh=args.refresh,
     )
-    rc = action_download(download_ns)
+    rc = _download_assets(download_ns, page_meta, data)
     if rc != 0:
         return rc
 
     # 3) design.png 单独放外层(spec §5.3)
-    kind = client.resolve_target_kind(app_id, target_id, refresh=False)
-    if kind == "page":
-        idx = client.fetch_index(app_id, refresh=False)
-        pages, _ = client.flatten_pages(idx)
-        page_meta = next(p for p in pages if p["id"] == target_id)
-        design_fp = out_root / "design.png"
-        if client.download_page_image(page_meta, design_fp):
-            print(f"OK: design.png → {design_fp}", file=sys.stderr)
+    design_fp = out_root / "design.png"
+    if client.download_page_image(page_meta, design_fp, refresh=args.refresh):
+        print(f"OK: design.png → {design_fp}", file=sys.stderr)
 
     print(f"\n==== 完成 ====", file=sys.stderr)
     print(f"页目录:     {out_root}", file=sys.stderr)

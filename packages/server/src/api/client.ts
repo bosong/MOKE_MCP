@@ -222,10 +222,14 @@ function mapExitCodeToMessage(code: number, stderr: string, context: string): st
 /**
  * 获取项目页面树
  */
-export async function fetchPageTree(appId: string): Promise<{ pages: PageMeta[]; groups: GroupInfo[] }> {
+export async function fetchPageTree(appId: string, refresh = false): Promise<{ pages: PageMeta[]; groups: GroupInfo[] }> {
   logger.info(`[API] 获取项目页面树: ${appId}`);
 
-  const result = await runPython(['tree', appId, '--format', 'json', '--flat']);
+  const args = ['tree', appId, '--format', 'json', '--flat'];
+  if (refresh) {
+    args.push('--refresh');
+  }
+  const result = await runPython(args);
   const output = handleResult(result, '获取页面树');
 
   let data;
@@ -245,12 +249,15 @@ export async function fetchPageTree(appId: string): Promise<{ pages: PageMeta[];
  */
 export async function fetchDesignData(
   url: string,
-  options: { format?: 'json' | 'yaml'; raw?: boolean; scale?: number } = {}
+  options: { format?: 'json' | 'yaml'; raw?: boolean; scale?: number; refresh?: boolean } = {}
 ): Promise<DesignData> {
-  const { format = 'json', raw = false, scale } = options;
+  const { format = 'json', raw = false, scale, refresh } = options;
   logger.info(`[API] 获取设计数据: ${url}`);
 
   const args = ['data', url, '--format', format];
+  if (refresh) {
+    args.push('--refresh');
+  }
   if (raw) {
     args.push('--raw');
   }
@@ -275,11 +282,14 @@ export async function fetchDesignData(
  */
 export async function fetchDesignDataYaml(
   url: string,
-  options: { raw?: boolean; scale?: number } = {}
+  options: { raw?: boolean; scale?: number; refresh?: boolean } = {}
 ): Promise<string> {
   logger.info(`[API] 获取设计数据 YAML: ${url}`);
 
   const args = ['data', url, '--format', 'yaml'];
+  if (options.refresh) {
+    args.push('--refresh');
+  }
   if (options.raw) {
     args.push('--raw');
   }
@@ -295,11 +305,14 @@ export async function fetchDesignDataYaml(
  * 一站式获取所有产物：YAML + 切图 + 整页截图
  * 返回产物目录路径
  */
-export async function fetchAllAssets(url: string, outDir?: string): Promise<string> {
+export async function fetchAllAssets(url: string, outDir?: string, refresh = false): Promise<string> {
   const dir = outDir || path.join(os.tmpdir(), `mockplus-${Date.now()}`);
   logger.info(`[API] 一站式获取: ${url} → ${dir}`);
 
   const args = ['all', url, dir];
+  if (refresh) {
+    args.push('--refresh');
+  }
 
   const result = await runPython(args);
   handleResult(result, '获取设计产物');
@@ -313,13 +326,17 @@ export async function fetchAllAssets(url: string, outDir?: string): Promise<stri
 export async function downloadImages(
   url: string,
   hashes: string[],
-  outDir: string
+  outDir: string,
+  refresh = false
 ): Promise<{ ok: number; fail: number; cached: number; total: number; unmatched: string[] }> {
   logger.info(`[API] 下载切图: ${hashes.length} 个 → ${outDir}`);
 
   const nodesArg = hashes.join(',');
   // --json: Python 侧输出真实下载统计到 stdout(P0:旧实现返回写死的假统计)
   const args = ['download', url, '--nodes', nodesArg, '--out', outDir, '--json'];
+  if (refresh) {
+    args.push('--refresh');
+  }
 
   const result = await runPython(args);
   handleResult(result, '下载切图');
@@ -343,9 +360,9 @@ export async function downloadImages(
 /**
  * 获取页面树（用于 get_metadata，输出 XML 格式）
  */
-export async function fetchPageTreeForMetadata(url: string): Promise<PageTreeNode[]> {
+export async function fetchPageTreeForMetadata(url: string, refresh = false): Promise<PageTreeNode[]> {
   const { appId } = parseMockplusUrl(url);
-  const { pages, groups } = await fetchPageTree(appId);
+  const { pages, groups } = await fetchPageTree(appId, refresh);
 
   const nodes: PageTreeNode[] = [];
 
